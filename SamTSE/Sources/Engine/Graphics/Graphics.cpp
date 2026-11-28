@@ -16,6 +16,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include "Engine/StdH.h"
 
 #include <Engine/Base/Statistics_Internal.h>
+#include <Engine/Base/Console.h>
 #include <Engine/Graphics/GfxLibrary.h>
 #include <Engine/Graphics/RenderPoly.h>
 #include <Engine/Graphics/Color.h>
@@ -1222,7 +1223,9 @@ __int64 mmAdd = 0x0007000700070007;
 #endif
 
 // temp rows for in-place filtering support
-extern "C" { ULONG aulRows[2048]; }
+// (FilterBitmap() stores one filtered row here, so it must hold the widest bitmap)
+#define FILTERROWS_MAX 16384
+extern "C" { ULONG aulRows[FILTERROWS_MAX]; }
 
 // FilterBitmap() INTERNAL: generates convolution filter matrix if needed
 static INDEX iLastFilter;
@@ -1356,6 +1359,19 @@ void FilterBitmap( INDEX iFilter, ULONG *pulSrc, ULONG *pulDst, PIX pixWidth, PI
   // if bitmap is smaller than 4x4
   if( pixWidth<4 || pixHeight<4)
   { // don't blur it at all, but eventually only copy
+    if( pulDst!=pulSrc) memcpy( pulDst, pulSrc, pixCanvasWidth*pixCanvasHeight *BYTES_PER_TEXEL);
+    _pfGfxProfile.StopTimer( CGfxProfile::PTI_FILTERBITMAP);
+    return;
+  }
+
+  // if bitmap is wider than the temp row buffer
+  if( pixWidth>FILTERROWS_MAX)
+  { // don't filter it (that would overflow aulRows), but eventually only copy
+    static BOOL bReported = FALSE;
+    if( !bReported) {
+      CPrintF( "FilterBitmap: %d px wide bitmap is not filtered (limit is %d)\n", (int)pixWidth, (int)FILTERROWS_MAX);
+      bReported = TRUE;
+    }
     if( pulDst!=pulSrc) memcpy( pulDst, pulSrc, pixCanvasWidth*pixCanvasHeight *BYTES_PER_TEXEL);
     _pfGfxProfile.StopTimer( CGfxProfile::PTI_FILTERBITMAP);
     return;
